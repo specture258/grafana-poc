@@ -1,0 +1,45 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  # Docker 컨테이너 로그 자동 수집
+  - job_name: docker-containers
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+    relabel_configs:
+      # 컨테이너 이름을 라벨로 사용
+      - source_labels: [__meta_docker_container_name]
+        regex: '/(.*)'
+        target_label: container
+      # docker-compose 서비스명 라벨
+      - source_labels: [__meta_docker_container_label_com_docker_compose_service]
+        target_label: service
+      # 로그 스트림 설정
+      - source_labels: [__meta_docker_container_log_stream]
+        target_label: logstream
+    pipeline_stages:
+      # Spring Boot 로그 파싱
+      - match:
+          selector: '{service="spring-boot-app"}'
+          stages:
+            - regex:
+                expression: '^(?P<timestamp>\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.\d+Z)\s+(?P<level>\w+)\s+(?P<pid>\d+)\s+---\s+\[(?P<thread>[^\]]+)\]\s+(?P<logger>\S+)\s+:\s+(?P<message>.+)$'
+            - labels:
+                level:
+                logger:
+      # FastAPI 로그 파싱
+      - match:
+          selector: '{service="fastapi-app"}'
+          stages:
+            - regex:
+                expression: '^(?P<timestamp>\S+)\s+(?P<level>INFO|WARNING|ERROR|DEBUG)\s+(?P<message>.+)$'
+            - labels:
+                level:
